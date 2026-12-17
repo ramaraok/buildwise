@@ -47,48 +47,107 @@ Fix branches are named after the package and target version (`buildwise/fix-<eco
 
 ## Quick start
 
-You need a [GitHub OAuth app](https://github.com/settings/applications/new) for sign-in:
+Works on macOS, Linux and Windows, on Apple Silicon and Intel/AMD machines. Setup takes about 5 minutes; most of that is the first Docker build.
 
-- Homepage URL: `http://localhost:3000`
-- Authorization callback URL: `http://localhost:3000/api/auth/callback/github`
+### 1. Install the prerequisites
 
-### Option A: Docker (recommended)
+- [Git](https://git-scm.com/downloads)
+- [Docker Desktop](https://docs.docker.com/get-docker/) (or Docker Engine with Compose v2), **running**
+- Windows: run the commands below in **WSL** or **Git Bash**, or follow [Windows without bash](#windows-without-bash)
 
-Requires Docker with Compose v2. This runs Postgres, applies the database migrations, and starts the app.
+Node.js is not needed for the Docker setup.
+
+### 2. Create a GitHub OAuth app (for "Sign in with GitHub")
+
+Open <https://github.com/settings/applications/new> and fill in:
+
+| Field | Value |
+|---|---|
+| Application name | `BuildWise (local)` |
+| Homepage URL | `http://localhost:3000` |
+| Authorization callback URL | `http://localhost:3000/api/auth/callback/github` |
+
+Click **Register application**, then **Generate a new client secret**. Keep the page open: you need the **Client ID** and the **client secret** in the next step.
+
+One OAuth app works on all your computers, because the callback URL is `localhost`. On another computer, reuse the same Client ID and click **Generate a new client secret** for it (GitHub only shows a secret once; an app can have two at a time).
+
+### 3. Clone and run the setup script
 
 ```bash
 git clone https://github.com/ramaraok/buildwise.git
 cd buildwise
-cp .env.example .env     # set NEXTAUTH_SECRET, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET
-docker compose up --build -d
-open http://localhost:3000
+./scripts/setup.sh
 ```
 
-- `DATABASE_URL` in `.env` is ignored here; the app uses the bundled Postgres. Its data lives in the `pgdata` volume, and the database is reachable from your machine only, on `localhost:5433` (user/password/db `buildwise`).
-- Change the ports with `APP_PORT` / `POSTGRES_PORT` and the database password with `POSTGRES_PASSWORD`, all in `.env`.
-- After pulling new code, run `docker compose up --build -d` again; migrations run automatically.
-- Stop with `docker compose down`. Add `-v` to also delete the database.
+The script:
 
-### Option B: Node.js
+1. checks that Docker is installed and running
+2. creates `.env` from `.env.example` (readable only by you)
+3. generates `NEXTAUTH_SECRET` and `BUILDWISE_API_TOKEN`
+4. asks for the OAuth app's Client ID and secret (press Enter to skip and add them to `.env` later)
+5. builds and starts Postgres, the database migrations and the app, and waits until the app is healthy
 
-Requires Node.js 22+ and PostgreSQL. If you don't have Postgres, `npx prisma dev` starts a local one and prints its URL.
+It is safe to run again at any time: it never overwrites values already in `.env`. Port 3000 taken? Run `APP_PORT=3100 ./scripts/setup.sh` (and use port 3100 in the OAuth app's URLs).
 
-```bash
+### 4. Sign in and scan
+
+1. Open <http://localhost:3000> and click **Sign in with GitHub**.
+2. Enter an organization, or your own user name, and click **Start Analysis**. Optionally paste a GitHub token (classic token with `repo` and `read:org`) to scan with it instead of your sign-in; see [GitHub access](#github-access-app-or-token).
+3. On the dashboard, click **Run Security Scan** for vulnerabilities, and **Import GitHub Actions** for measured CI cost.
+
+### Everyday commands
+
+| What | Command |
+|---|---|
+| Update to the latest version | `git pull && ./scripts/setup.sh` (migrations run automatically) |
+| Stop | `docker compose down` |
+| Start again | `docker compose up -d` |
+| Logs | `docker compose logs -f app` |
+| Delete all data and start over | `docker compose down -v` |
+
+### Using BuildWise on more than one computer
+
+- **Code** comes from git: `git clone` (first time) or `git pull`, then `./scripts/setup.sh`.
+- **`.env` is not in git, on purpose** (it holds your secrets). Either run `./scripts/setup.sh` on the new computer, which generates new secrets and asks for the OAuth app, or copy your `.env` through a password manager or other private channel. Never commit it or send it over chat or email.
+- **Scan results and CI history are stored in each computer's own database** (Docker volume `pgdata`); they don't sync. Sign in on the new computer and run the scan again. It takes a minute or two.
+- If you used a GitHub token, paste it again in the browser: BuildWise doesn't store tokens you paste.
+
+### Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| `Docker is installed but not running` | Start Docker Desktop and wait for it to say it's running, then re-run the script. |
+| GitHub says *"The redirect_uri is not associated with this application"* | The OAuth app's callback URL must be exactly `http://localhost:3000/api/auth/callback/github` (or your `APP_PORT`). |
+| Sign-in button does nothing / error page after sign-in | `GITHUB_CLIENT_ID` or `GITHUB_CLIENT_SECRET` in `.env` is missing or wrong. Fix `.env`, then `docker compose up -d`. |
+| `port is already allocated` | Something else uses port 3000 or 5433. Set `APP_PORT` / `POSTGRES_PORT` (see step 3). |
+| Private repositories are missing | Your sign-in or token can't see them. For an organization, approve BuildWise in the org's *Third-party access* settings, or use a classic token with `repo` scope (authorize it for SSO if the org uses SSO). |
+
+### Windows without bash
+
+In PowerShell:
+
+```powershell
 git clone https://github.com/ramaraok/buildwise.git
 cd buildwise
+Copy-Item .env.example .env
+notepad .env    # set NEXTAUTH_SECRET (any long random string), GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET
+docker compose up --build -d
+```
+
+Then open <http://localhost:3000>.
+
+### Alternative: run with Node.js instead of Docker
+
+For development. Requires Node.js 22+ and PostgreSQL; if you don't have Postgres, `npx prisma dev` starts a local one and prints its URL.
+
+```bash
 npm install
 cp .env.example .env          # fill in DATABASE_URL, NEXTAUTH_*, GITHUB_CLIENT_*
 npx prisma migrate deploy     # create the tables
 npm run dev                   # http://localhost:3000
 ```
 
-`DATABASE_URL` must be a direct `postgres://` or `postgresql://` URL. The app connects with the `pg` driver, which can't use `prisma+postgres://` proxy URLs.
-
-> Already created the tables with `prisma db push`? Mark the initial migration as applied instead: `npx prisma migrate resolve --applied 0_init`.
-
-### First scan
-
-Sign in with GitHub, enter an organization (or your user name), optionally paste a personal access token (see below), and start the analysis. Then run the security scan from the dashboard.
+`DATABASE_URL` must be a direct `postgres://` or `postgresql://` URL; `prisma+postgres://` proxy URLs don't work with the `pg` driver. Already created the tables with `prisma db push`? Run `npx prisma migrate resolve --applied 0_init` once.
 
 ## GitHub access: App or token
 

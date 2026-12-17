@@ -28,6 +28,28 @@ import { autoFixDecision, loadAutoFixPolicy } from "@/lib/fix/policy";
 import { CveResult } from "@/types";
 import { cmdCiPhase, cmdCiReport, cmdCiStart } from "./ci-report";
 
+// Replaced with the package version when bundled for npm (scripts/build-cli.mjs)
+declare const __BUILDWISE_VERSION__: string | undefined;
+const VERSION = typeof __BUILDWISE_VERSION__ === "string" ? __BUILDWISE_VERSION__ : "dev";
+
+const HELP = `BuildWise ${VERSION}: find vulnerable third-party libraries, open fix PRs, and report CI timings.
+
+Usage:
+  buildwise scan [dir] [--fail-on critical|high|medium|low|none] [--ignore-unreachable]
+                       [--json out.json] [--report-url URL] [--no-reachability] [--include-samples]
+  buildwise fix  [dir] (--package NAME [--version V] | --auto) [--dry-run] [--max-prs N] [--base BRANCH]
+  buildwise ci-start
+  buildwise ci-phase <name> [--category dependencies|setup|build|test|other] -- <command...>
+  buildwise ci-report [--status S] [--cache true|false] [--org ORG] [--url URL] [--dry-run] [--strict]
+  buildwise version
+
+Environment:
+  GITHUB_REPOSITORY, GITHUB_TOKEN or BUILDWISE_GITHUB_TOKEN   fix: target repo and PR author
+  BUILDWISE_URL, BUILDWISE_API_TOKEN, BUILDWISE_ORG           ci-report and scan --report-url
+  BUILDWISE_AUTOFIX_*                                         fix --auto policy (off by default)
+
+Docs: https://github.com/ramaraok/buildwise`;
+
 // ------------------------------------------------------------------ args
 
 interface Args {
@@ -463,8 +485,12 @@ async function main() {
   if (args.command === "fix") process.exit(await cmdFix(args));
   if (args.command === "ci-start") process.exit(cmdCiStart());
   if (args.command === "ci-report") process.exit(await cmdCiReport(args.flags));
-  console.log(readFileSync(__filename, "utf8").split("\n").slice(2, 13).map((l) => l.replace(/^ \* ?/, "")).join("\n"));
-  process.exit(args.command === "help" ? 0 : 2);
+  if (args.command === "version" || args.flags.version === true) {
+    console.log(VERSION);
+    process.exit(0);
+  }
+  console.log(HELP);
+  process.exit(args.command === "help" || args.flags.help === true ? 0 : 2);
 }
 
 main().catch((err) => {

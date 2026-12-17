@@ -22,6 +22,25 @@ jobs:
       - run: npx tsc --noEmit
       - run: npm run lint
 
+  cli-package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Build, pack and install the npm package
+        run: |
+          npm run build:cli
+          (cd packages/cli && npm pack --pack-destination "$RUNNER_TEMP")
+          mkdir "$RUNNER_TEMP/consumer" && cd "$RUNNER_TEMP/consumer"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund "$RUNNER_TEMP"/ramaraok-buildwise-*.tgz
+          npx buildwise version
+          npx buildwise scan "$GITHUB_WORKSPACE" --fail-on none --no-reachability
+
   docker:
     runs-on: ubuntu-latest
     steps:

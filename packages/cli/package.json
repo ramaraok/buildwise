@@ -1,0 +1,40 @@
+{
+  "name": "@ramaraok/buildwise",
+  "version": "0.1.0",
+  "description": "Find vulnerable third-party libraries (Go, Python, Maven, Gradle), check Go reachability, open fix PRs with impact analysis, and report CI build timings from any CI system.",
+  "license": "MIT",
+  "bin": {
+    "buildwise": "dist/buildwise.cjs"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ramaraok/buildwise.git",
+    "directory": "packages/cli"
+  },
+  "homepage": "https://github.com/ramaraok/buildwise#readme",
+  "bugs": "https://github.com/ramaraok/buildwise/issues",
+  "keywords": [
+    "security",
+    "sca",
+    "vulnerability",
+    "dependencies",
+    "govulncheck",
+    "osv",
+    "ci",
+    "build-cost",
+    "github-actions",
+    "jenkins",
+    "gitlab-ci"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
+}
