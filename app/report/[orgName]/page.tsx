@@ -3,7 +3,7 @@ import ReportContent from "./ReportContent";
 
 interface Props {
   params: { orgName: string };
-  searchParams: { duration?: string; builds?: string; cost?: string };
+  searchParams: { duration?: string; builds?: string; cost?: string; days?: string };
 }
 
 export default function ReportPage({ params, searchParams }: Props) {

@@ -1,0 +1,27 @@
+# Report job timings to BuildWise from CircleCI.
+# Project environment variables: BUILDWISE_URL, BUILDWISE_API_TOKEN.
+version: 2.1
+jobs:
+  build:
+    docker:
+      - image: cimg/go:1.23-node
+    steps:
+      - checkout
+      - run: |
+          git clone --depth 1 https://github.com/ramaraok/buildwise.git /tmp/buildwise
+          npm ci --prefix /tmp/buildwise --ignore-scripts --no-audit --no-fund
+          node /tmp/buildwise/bin/buildwise.mjs ci-start
+      - restore_cache:
+          keys: [go-mod-{{ checksum "go.sum" }}]
+      - run: node /tmp/buildwise/bin/buildwise.mjs ci-phase dependencies -- go mod download
+      - save_cache:
+          key: go-mod-{{ checksum "go.sum" }}
+          paths: [/home/circleci/go/pkg/mod]
+      - run: node /tmp/buildwise/bin/buildwise.mjs ci-phase test -- go test ./...
+      - run:
+          name: Report to BuildWise
+          when: always
+          command: node /tmp/buildwise/bin/buildwise.mjs ci-report --cache true --workflow build || true
+workflows:
+  build:
+    jobs: [build]

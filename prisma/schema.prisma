@@ -175,3 +175,36 @@ model OrgAccess {
 
   @@unique([userId, org])
 }
+
+/// One CI pipeline/workflow run from any CI system (GitHub Actions is pulled through
+/// its API; other systems push runs through POST /api/ci/runs or `buildwise ci-report`).
+model CiRun {
+  id               String    @id @default(cuid())
+  /// github-actions, gitlab, jenkins, circleci, buildkite, azure-pipelines, bitbucket, ...
+  provider         String
+  /// The provider's run/pipeline id
+  externalId       String
+  organizationName String
+  /// owner/name (or the provider's project path)
+  repository       String
+  workflow         String
+  event            String?
+  branch           String?
+  commitSha        String?
+  /// Latest attempt number of this run
+  attempt          Int       @default(1)
+  conclusion       String?
+  startedAt        DateTime
+  completedAt      DateTime?
+  /// Wall-clock duration of the run
+  durationSec      Int       @default(0)
+  /// Whether the pipeline config caches dependencies (null = unknown)
+  cacheConfigured  Boolean?
+  /// [{ name, attempt, runner, startedAt, completedAt, durationSec, steps: [{ name, durationSec, category }] }]
+  jobs             Json
+  ingestedAt       DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@unique([provider, externalId])
+  @@index([organizationName, startedAt])
+}

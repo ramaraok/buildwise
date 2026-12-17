@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "buildwise": "tsx cli/buildwise.ts"
+    "buildwise": "node bin/buildwise.mjs"
   },
   "dependencies": {
     "@auth/prisma-adapter": "^2.11.1",
@@ -37,7 +37,10 @@
     "typescript": "^5"
   },
   "bin": {
-    "buildwise": "cli/buildwise.ts"
+    "buildwise": "bin/buildwise.mjs"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  }
 }

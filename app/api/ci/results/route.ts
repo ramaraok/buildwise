@@ -1,6 +1,6 @@
-import { timingSafeEqual } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { ciTokenAuthorized } from "@/lib/ci/auth";
 
 /**
  * Receives reachability results from the BuildWise CI action
@@ -17,15 +17,6 @@ interface Finding {
   trace?: unknown;
 }
 
-function authorized(req: NextRequest): boolean {
-  const expected = process.env.BUILDWISE_API_TOKEN;
-  const given = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || "";
-  if (!expected) return false;
-  const a = Buffer.from(given);
-  const b = Buffer.from(expected);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
-
 function splitGoModule(path: string): { groupId: string; artifactId: string } {
   const i = path.lastIndexOf("/");
   return i === -1 ? { groupId: path, artifactId: path } : { groupId: path.slice(0, i), artifactId: path.slice(i + 1) };
@@ -35,7 +26,7 @@ export async function POST(req: NextRequest) {
   if (!process.env.BUILDWISE_API_TOKEN) {
     return NextResponse.json({ error: "CI reporting is disabled: BUILDWISE_API_TOKEN is not set" }, { status: 503 });
   }
-  if (!authorized(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!ciTokenAuthorized(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   try {
     const body = await req.json();

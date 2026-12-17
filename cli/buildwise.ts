@@ -6,6 +6,8 @@
  *   buildwise scan [dir] [--fail-on critical|high|medium|low|none] [--ignore-unreachable]
  *                        [--json out.json] [--report-url URL] [--no-reachability] [--include-samples]
  *   buildwise fix  [dir] (--package NAME [--version V] | --auto) [--dry-run] [--max-prs N] [--base BRANCH]
+ *   buildwise ci-start | ci-phase <name> -- <cmd...> | ci-report [--status S] [--cache true|false] [--dry-run]
+ *                        (CI timing for Jenkins, GitLab, CircleCI, Buildkite, Azure, Bitbucket; see README)
  *
  * Environment: GITHUB_REPOSITORY, GITHUB_TOKEN or BUILDWISE_GITHUB_TOKEN (PR author),
  * GITHUB_STEP_SUMMARY, BUILDWISE_API_TOKEN (for --report-url), BUILDWISE_AUTOFIX_* (policy).
@@ -24,6 +26,7 @@ import { fixTitle, renderImpactAnalysis } from "@/lib/fix/impact";
 import { openPullRequest } from "@/lib/fix/github-pr";
 import { autoFixDecision, loadAutoFixPolicy } from "@/lib/fix/policy";
 import { CveResult } from "@/types";
+import { cmdCiPhase, cmdCiReport, cmdCiStart } from "./ci-report";
 
 // ------------------------------------------------------------------ args
 
@@ -452,10 +455,14 @@ async function cmdFix(args: Args): Promise<number> {
 // ------------------------------------------------------------------ main
 
 async function main() {
+  // ci-phase passes everything after `--` to the wrapped command untouched
+  if (process.argv[2] === "ci-phase") process.exit(cmdCiPhase(process.argv.slice(3)));
   const args = parseArgs(process.argv.slice(2));
   includeSamples = args.flags["include-samples"] === true || process.env.BUILDWISE_INCLUDE_SAMPLES === "true";
   if (args.command === "scan") process.exit(await cmdScan(args));
   if (args.command === "fix") process.exit(await cmdFix(args));
+  if (args.command === "ci-start") process.exit(cmdCiStart());
+  if (args.command === "ci-report") process.exit(await cmdCiReport(args.flags));
   console.log(readFileSync(__filename, "utf8").split("\n").slice(2, 13).map((l) => l.replace(/^ \* ?/, "")).join("\n"));
   process.exit(args.command === "help" ? 0 : 2);
 }

@@ -1,0 +1,12 @@
+# Never send secrets or local state into the build context
+.env
+.env.*
+!.env.example
+.git
+.github
+.claude
+node_modules
+.next
+*.tsbuildinfo
+npm-debug.log*
+.DS_Store

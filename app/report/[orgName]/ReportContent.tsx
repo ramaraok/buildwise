@@ -20,6 +20,22 @@ interface ReportData {
     annualWaste: number;
     savings50: number;
     savings70: number;
+    inputBasis?: { duration: string; builds: string; cost: string };
+  };
+  measured: null | {
+    windowDays: number;
+    runs: number;
+    minutesPerMonth: number;
+    costPerMonth: number;
+    avgRunMinutes: number;
+    wasteMinutesPerMonth: number;
+    wasteCostPerMonth: number;
+    dependencyMinutesPerMonth: number;
+    cacheSavingsPerMonth: number;
+    orgCacheCostPerMonth: number;
+    providers: Array<{ provider: string; minutes: number; cost: number }>;
+    waste: Record<"duplicate" | "retry" | "superseded", { minutes: number; cost: number }>;
+    recommendations: Array<{ kind: string; repository: string; workflow: string; costPerMonth: number; minutesPerMonth: number; fix: string }>;
   };
   security: {
     totalCves: number;
@@ -57,7 +73,7 @@ interface ReportData {
 
 interface Props {
   orgName: string;
-  searchParams: { duration?: string; builds?: string; cost?: string };
+  searchParams: { duration?: string; builds?: string; cost?: string; days?: string };
 }
 
 export default function ReportContent({ orgName, searchParams }: Props) {
@@ -70,6 +86,7 @@ export default function ReportContent({ orgName, searchParams }: Props) {
     if (searchParams.duration) params.set("duration", searchParams.duration);
     if (searchParams.builds) params.set("builds", searchParams.builds);
     if (searchParams.cost) params.set("cost", searchParams.cost);
+    if (searchParams.days) params.set("days", searchParams.days);
 
     fetch(`/api/report/${encodeURIComponent(orgName)}?${params}`)
       .then(async (r) => {
@@ -195,9 +212,68 @@ export default function ReportContent({ orgName, searchParams }: Props) {
           </div>
         </section>
 
+        {/* Measured CI */}
+        {data.measured && (
+          <section className="rounded-2xl p-8 border border-gray-200 dark:border-gray-800">
+            <h2 className="text-xl font-bold mb-1 text-gray-800 dark:text-gray-200">Measured CI Cost</h2>
+            <p className="text-xs text-gray-500 mb-6">
+              From {data.measured.runs} recorded CI runs in the last {data.measured.windowDays} days, scaled to a month ·{" "}
+              {data.measured.providers.map((p) => p.provider).join(", ")}
+            </p>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-center">
+              {[
+                ["CI minutes / month", Math.round(data.measured.minutesPerMonth).toLocaleString()],
+                ["CI cost / month", fmt(data.measured.costPerMonth)],
+                ["Measured waste / month", fmt(data.measured.wasteCostPerMonth)],
+                ["Dependency install time", `${Math.round(data.measured.dependencyMinutesPerMonth)} min/mo`],
+              ].map(([label, value]) => (
+                <div key={label} className="bg-gray-50 dark:bg-gray-800 rounded-xl p-4">
+                  <p className="text-xs text-gray-500">{label}</p>
+                  <p className="text-2xl font-black mt-1 text-blue-600">{value}</p>
+                </div>
+              ))}
+            </div>
+            <table className="w-full text-sm mt-6">
+              <tbody>
+                {[
+                  ["Same commit built twice", data.measured.waste.duplicate],
+                  ["Re-runs (flaky jobs)", data.measured.waste.retry],
+                  ["Stale runs not cancelled", data.measured.waste.superseded],
+                ].map(([label, a]) => {
+                  const amount = a as { minutes: number; cost: number };
+                  return (
+                    <tr key={label as string} className="border-b border-gray-200 dark:border-gray-700">
+                      <td className="py-1.5">{label as string}</td>
+                      <td className="py-1.5 text-right">{Math.round(amount.minutes)} min/mo</td>
+                      <td className="py-1.5 text-right font-semibold">{fmt(amount.cost)}</td>
+                    </tr>
+                  );
+                })}
+                <tr className="border-b border-gray-200 dark:border-gray-700">
+                  <td className="py-1.5">Caching dependencies (estimated)</td>
+                  <td />
+                  <td className="py-1.5 text-right font-semibold">{fmt(data.measured.cacheSavingsPerMonth)}</td>
+                </tr>
+              </tbody>
+            </table>
+            {data.measured.recommendations.length > 0 && (
+              <ul className="mt-4 space-y-1 text-sm list-disc pl-5">
+                {data.measured.recommendations.slice(0, 5).map((r, i) => (
+                  <li key={i}>
+                    <span className="font-mono text-xs">{r.repository}</span> ({r.workflow}): {r.fix}{" "}
+                    <span className="text-gray-500">~{fmt(r.costPerMonth)}/mo</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
+
         {/* Cost Impact */}
         <section className="bg-gray-50 dark:bg-gray-900 rounded-2xl p-8 border border-gray-200 dark:border-gray-800">
-          <h2 className="text-xl font-bold mb-6 text-gray-800 dark:text-gray-200">Cost Impact</h2>
+          <h2 className="text-xl font-bold mb-6 text-gray-800 dark:text-gray-200">
+            {data.measured ? "Dependency Redundancy Estimate" : "Cost Impact (estimate)"}
+          </h2>
           <div className="text-center space-y-4">
             <div>
               <p className="text-sm text-gray-500">Monthly Waste</p>
@@ -215,8 +291,9 @@ export default function ReportContent({ orgName, searchParams }: Props) {
             </div>
           </div>
           <div className="mt-6 text-xs text-gray-400 text-center">
-            Based on {data.cost.avgBuildDuration} min builds · {data.cost.buildsPerDay} builds/day ·
+            Model based on {data.cost.avgBuildDuration} min builds · {data.cost.buildsPerDay} builds/day ·
             ${data.cost.costPerMinute}/min compute
+            {data.cost.inputBasis?.duration === "measured" ? " (inputs measured from CI runs)" : ""}
           </div>
         </section>
 

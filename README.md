@@ -14,7 +14,8 @@ It also estimates how much CI time and money builds spend rebuilding the same sh
 - **Fix PRs with impact analysis**, opened when a person asks. Each PR lists the CVEs fixed (with reachability), the upgrade type and breaking-change risk, a lower-risk alternative on the same major version when there is one, other repos using the package, release-note links, and a checklist for the reviewer.
 - **CI integration.** A GitHub Action scans on every push or PR, fails the build on the severities you choose, writes a job summary, and can open fix PRs using the repo's own package manager, so lockfiles stay consistent.
 - **GitHub App or token.** Use either one; both are supported at the same time.
-- **Build cost estimate.** Finds dependencies shared across repos and estimates the CI minutes and spend on redundant builds, plus savings from shared build caching.
+- **Measured CI cost, across CI systems.** Imports GitHub Actions run history through the API and accepts job timings from Jenkins, GitLab CI, CircleCI, Buildkite, Azure Pipelines and Bitbucket Pipelines. Reports real CI minutes and spend per repo and per CI system, measured waste (the same commit built twice, re-runs, stale runs that weren't cancelled), dependency-install time and missing caches, each with a concrete fix.
+- **Dependency redundancy estimate.** Finds dependencies shared across repos and models the spend on redundant builds and the savings from shared caching. When CI data exists, the model's inputs come from it.
 
 | Ecosystem | Inventory | CVEs | Function-level reachability | Fix (web, API edit) | Fix (CI, package manager) |
 |---|---|---|---|---|---|
@@ -46,7 +47,31 @@ Fix branches are named after the package and target version (`buildwise/fix-<eco
 
 ## Quick start
 
-Requirements: Node.js 20+, PostgreSQL, and a [GitHub OAuth app](https://github.com/settings/developers) for sign-in (callback `http://localhost:3000/api/auth/callback/github`).
+You need a [GitHub OAuth app](https://github.com/settings/applications/new) for sign-in:
+
+- Homepage URL: `http://localhost:3000`
+- Authorization callback URL: `http://localhost:3000/api/auth/callback/github`
+
+### Option A: Docker (recommended)
+
+Requires Docker with Compose v2. This runs Postgres, applies the database migrations, and starts the app.
+
+```bash
+git clone https://github.com/ramaraok/buildwise.git
+cd buildwise
+cp .env.example .env     # set NEXTAUTH_SECRET, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET
+docker compose up --build -d
+open http://localhost:3000
+```
+
+- `DATABASE_URL` in `.env` is ignored here; the app uses the bundled Postgres. Its data lives in the `pgdata` volume, and the database is reachable from your machine only, on `localhost:5433` (user/password/db `buildwise`).
+- Change the ports with `APP_PORT` / `POSTGRES_PORT` and the database password with `POSTGRES_PASSWORD`, all in `.env`.
+- After pulling new code, run `docker compose up --build -d` again; migrations run automatically.
+- Stop with `docker compose down`. Add `-v` to also delete the database.
+
+### Option B: Node.js
+
+Requires Node.js 22+ and PostgreSQL. If you don't have Postgres, `npx prisma dev` starts a local one and prints its URL.
 
 ```bash
 git clone https://github.com/ramaraok/buildwise.git
@@ -57,9 +82,13 @@ npx prisma migrate deploy     # create the tables
 npm run dev                   # http://localhost:3000
 ```
 
-Sign in with GitHub, enter an organization, and run the scan, then the security scan from the dashboard.
+`DATABASE_URL` must be a direct `postgres://` or `postgresql://` URL. The app connects with the `pg` driver, which can't use `prisma+postgres://` proxy URLs.
 
 > Already created the tables with `prisma db push`? Mark the initial migration as applied instead: `npx prisma migrate resolve --applied 0_init`.
+
+### First scan
+
+Sign in with GitHub, enter an organization (or your user name), optionally paste a personal access token (see below), and start the analysis. Then run the security scan from the dashboard.
 
 ## GitHub access: App or token
 
@@ -114,6 +143,64 @@ npm run buildwise -- fix  /path/to/repo --package requests --dry-run
 
 `fix` needs a clean git working tree. It applies the upgrade, verifies it, opens the PR through the API (`GITHUB_REPOSITORY` and `GITHUB_TOKEN`), and restores the tree. `--dry-run` prints the diff and PR text without opening anything.
 
+## Build cost: measured CI data
+
+BuildWise works out CI cost from recorded runs, not guesses. Every CI system is normalized into the same run → job → step timing model, so the numbers are comparable across systems.
+
+| CI system | How data gets in |
+|---|---|
+| GitHub Actions | **Pulled.** Click *Import GitHub Actions* on the dashboard (or `POST /api/ci/sync`). Uses the same token, App or sign-in as the scan; needs `repo` scope or the App's *Actions: read* permission. Later imports only fetch new runs. |
+| Jenkins, GitLab CI, CircleCI, Buildkite, Azure Pipelines, Bitbucket Pipelines, others | **Pushed.** Add `buildwise ci-report` as the last step of each job. It detects the provider, repo, pipeline, job, branch, commit and attempt from the CI's environment variables and posts the job's timing to `POST /api/ci/runs`. Jobs of one pipeline are merged into one run. |
+
+What the dashboard shows, per 30 days:
+
+- **CI minutes and cost** per repo and per CI system. GitHub-hosted runners use GitHub's per-minute list prices (standard runners are free on public repos; larger runners are billed by core count; each job rounds up to a whole minute). Self-hosted runners and other CI systems use `BUILDWISE_CI_SELF_HOSTED_RATE`.
+- **Measured waste:**
+  - *Same commit built twice* by one workflow (usually once for the push and once for the PR).
+  - *Re-runs:* minutes of earlier attempts of re-run jobs.
+  - *Stale runs not cancelled:* the part of a feature-branch run that kept going after a newer commit started a run.
+- **Dependency install time** (steps that install or download dependencies) and whether each workflow caches dependencies. The saving from adding a cache is an estimate (`BUILDWISE_CACHE_EFFECTIVENESS`, default 50%).
+- **Org-wide cache potential:** dependency time spent on libraries that other repos use too (from the dependency scan), which a shared cache or mirror could serve warm.
+- **Fixes, biggest first**, specific to the CI system (for example a `concurrency` group for GitHub Actions, `interruptible` for GitLab, `disableConcurrentBuilds(abortPrevious: true)` for Jenkins).
+
+The original **dependency redundancy estimate** is still there, below the measured numbers. It's a model (each library shared by N repos counts as N−1 redundant builds a day); its inputs now default to the measured average build time, builds per day and cost per minute, and can be overridden.
+
+### Reporting from other CI systems
+
+`ci-report` needs `BUILDWISE_URL` and `BUILDWISE_API_TOKEN` (store the token in your CI's secret store) and `BUILDWISE_ORG` when the BuildWise organization isn't the repo owner. It never fails the build: if reporting fails it prints a warning and exits 0 (`--strict` changes that).
+
+To measure dependency time, wrap those commands with `ci-phase`; the wrapped command's exit code is passed through. Without a start time from the CI (GitLab provides one), run `ci-start` first.
+
+```bash
+buildwise ci-start
+buildwise ci-phase dependencies -- mvn -B dependency:go-offline
+buildwise ci-phase build -- mvn -B -o verify
+buildwise ci-report --status "$STATUS" --cache false     # last step; run it even when the build fails
+```
+
+Examples: [Jenkins](examples/ci/Jenkinsfile), [GitLab CI](examples/ci/gitlab-ci.yml), [CircleCI](examples/ci/circleci-config.yml). Until the CLI is published as a package, install it in the job with:
+
+```bash
+git clone --depth 1 https://github.com/ramaraok/buildwise.git /tmp/buildwise
+npm ci --prefix /tmp/buildwise --ignore-scripts --no-audit --no-fund
+alias buildwise="node /tmp/buildwise/bin/buildwise.mjs"
+```
+
+Or post to the API directly (any language, any CI):
+
+```bash
+curl -X POST "$BUILDWISE_URL/api/ci/runs" -H "Authorization: Bearer $BUILDWISE_API_TOKEN" -H "Content-Type: application/json" -d '{
+  "organization": "acme",
+  "runs": [{ "provider": "jenkins", "externalId": "payments#812", "repository": "acme/payments",
+             "workflow": "payments", "event": "push", "branch": "main", "commitSha": "4f2c9e1",
+             "startedAt": "2026-12-17T10:00:00Z", "conclusion": "success",
+             "jobs": [{ "name": "build", "runner": "linux", "durationSec": 540,
+                        "steps": [{ "name": "dependencies", "durationSec": 120, "category": "dependencies" }] }] }]
+}'
+```
+
+`BUILDWISE_API_TOKEN` is one shared secret: anyone holding it can submit runs for any organization in this BuildWise instance. Treat it like a deploy key and use one BuildWise instance per trust boundary.
+
 ## Automatic fixes (off by default)
 
 Today fixes only open when a person asks. `fix --auto` picks fixes using a policy, so automatic fixing can be switched on later without code changes:
@@ -138,6 +225,7 @@ All settings are in [`.env.example`](.env.example). Secrets go in `.env`, which 
 - Severity comes from the advisory's rating (GitHub advisories). Advisories that only publish a CVSS vector are shown as `MEDIUM` until a CVSS calculator is added.
 - Gradle version catalogs, variables and `gradle.properties`, and versions inherited from Maven parent POMs, can't be edited in API mode. BuildWise tells you where to change them.
 - `setup.py` isn't parsed, because it's code rather than data.
+- CI data is pulled automatically only from GitHub Actions; other CI systems report through `ci-report` or the API. Dependency time is recognized from step names (or `ci-phase`), so custom install scripts with unusual names count as build time. CI costs are list prices before included free minutes and discounts.
 
 ## Development
 
@@ -146,7 +234,7 @@ npx tsc --noEmit && npm run lint
 npx prisma migrate dev --name <change>   # after editing prisma/schema.prisma
 ```
 
-Code map: `lib/manifests.ts` (detection), `lib/parsers.ts` and `lib/python.ts` (parsing), `lib/scan/collect.ts` (shared by web and CLI), `lib/security.ts` (OSV, EOL, registries), `lib/reachability/` (govulncheck), `lib/fix/` (planning, editors, impact analysis, PRs, policy), `lib/github-auth.ts` (App and token auth), `cli/buildwise.ts`, `action.yml`.
+Code map: `lib/manifests.ts` (detection), `lib/parsers.ts` and `lib/python.ts` (parsing), `lib/scan/collect.ts` (shared by web and CLI), `lib/security.ts` (OSV, EOL, registries), `lib/reachability/` (govulncheck), `lib/fix/` (planning, editors, impact analysis, PRs, policy), `lib/github-auth.ts` (App and token auth), `lib/ci/` (CI run model, GitHub Actions connector, waste analysis), `lib/cost/` (cost analysis), `cli/buildwise.ts` and `cli/ci-report.ts`, `action.yml`.
 
 ## License
 

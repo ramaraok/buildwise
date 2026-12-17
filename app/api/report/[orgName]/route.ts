@@ -3,6 +3,9 @@ import { prisma } from "@/lib/prisma";
 import { hasManifestKind } from "@/lib/manifests";
 import { calculateRiskScore } from "@/lib/security";
 import { requireOrgAccess } from "@/lib/org-access";
+import { buildCostAnalysis, parseCostParams } from "@/lib/cost/analysis";
+
+export const dynamic = "force-dynamic";
 
 export async function GET(
   req: NextRequest,
@@ -13,9 +16,7 @@ export async function GET(
 
     const access = await requireOrgAccess(org, { allowAnonymous: true });
     if ("response" in access) return access.response;
-    const avgBuildDuration = parseFloat(req.nextUrl.searchParams.get("duration") || "10");
-    const buildsPerDay = parseInt(req.nextUrl.searchParams.get("builds") || "50");
-    const costPerMinute = parseFloat(req.nextUrl.searchParams.get("cost") || "0.003");
+    const costAnalysis = await buildCostAnalysis(org, parseCostParams(req.nextUrl.searchParams));
 
     const repos = await prisma.repository.findMany({
       where: { organizationName: org },
@@ -36,30 +37,7 @@ export async function GET(
       depIds.push(...deps.map((d) => d.id));
     }
 
-    // Cost analysis
-    const depGroups = repoIds.length > 0
-      ? await prisma.dependency.groupBy({
-          by: ["groupId", "artifactId"],
-          where: { repository: { organizationName: org } },
-          _count: { repositoryId: true },
-        })
-      : [];
-
-    const sharedDeps = depGroups.filter((d) => d._count.repositoryId > 1);
     const totalDependencies = depIds.length;
-
-    const redundantBuildsPerDay = sharedDeps.reduce(
-      (sum, dep) => sum + (dep._count.repositoryId - 1),
-      0
-    );
-    const redundancyPercentage = buildsPerDay > 0
-      ? (redundantBuildsPerDay / buildsPerDay) * 100
-      : 0;
-
-    const wastedMinutesPerDay = redundantBuildsPerDay * avgBuildDuration;
-    const dailyWaste = wastedMinutesPerDay * costPerMinute;
-    const monthlyWaste = dailyWaste * 22;
-    const annualWaste = monthlyWaste * 12;
 
     // Security summary
     const [cvesBySeverity, eolCount, eosCount, abandonedCount] = await Promise.all([
@@ -85,19 +63,6 @@ export async function GET(
     for (const row of (cvesBySeverity as Array<{ severity: string; _count: { id: number } }>)) {
       cveMap[row.severity] = row._count.id;
     }
-
-    // Top redundant deps
-    const topRedundant = sharedDeps
-      .sort((a, b) => b._count.repositoryId - a._count.repositoryId)
-      .slice(0, 10)
-      .map((dep) => ({
-        groupId: dep.groupId,
-        artifactId: dep.artifactId,
-        repoCount: dep._count.repositoryId,
-        redundantBuilds: (dep._count.repositoryId - 1) * buildsPerDay,
-        monthlyWaste:
-          (dep._count.repositoryId - 1) * buildsPerDay * avgBuildDuration * costPerMinute * 22,
-      }));
 
     // Upgrade priorities (top 20)
     const priorities: Array<Record<string, unknown>> = [];
@@ -183,21 +148,23 @@ export async function GET(
       },
       dependencies: {
         total: totalDependencies,
-        shared: sharedDeps.length,
+        shared: costAnalysis.sharedDependencies,
       },
       cost: {
-        redundantBuildsPerDay,
-        redundancyPercentage: Math.round(redundancyPercentage * 10) / 10,
-        avgBuildDuration,
-        buildsPerDay,
-        costPerMinute,
-        wastedMinutesPerDay,
-        dailyWaste,
-        monthlyWaste,
-        annualWaste,
-        savings50: annualWaste * 0.5,
-        savings70: annualWaste * 0.7,
+        redundantBuildsPerDay: costAnalysis.redundantBuildsPerDay,
+        redundancyPercentage: costAnalysis.redundancyPercentage,
+        avgBuildDuration: costAnalysis.avgBuildDuration,
+        buildsPerDay: costAnalysis.buildsPerDay,
+        costPerMinute: costAnalysis.costPerMinute,
+        inputBasis: costAnalysis.inputBasis,
+        wastedMinutesPerDay: costAnalysis.wastedMinutesPerDay,
+        dailyWaste: costAnalysis.dailyWaste,
+        monthlyWaste: costAnalysis.monthlyWaste,
+        annualWaste: costAnalysis.annualWaste,
+        savings50: costAnalysis.savings50,
+        savings70: costAnalysis.savings70,
       },
+      measured: costAnalysis.measured,
       security: {
         totalCves: Object.values(cveMap).reduce((a, b) => a + b, 0),
         criticalCves: cveMap["CRITICAL"] || 0,
@@ -208,7 +175,7 @@ export async function GET(
         eosCount,
         abandonedCount,
       },
-      topRedundant,
+      topRedundant: costAnalysis.topRedundant,
       upgradePriorities: priorities.slice(0, 20),
     });
   } catch (err) {

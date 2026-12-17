@@ -15,12 +15,21 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - run: npm ci
       - run: npx prisma generate
       - run: npx tsc --noEmit
       - run: npm run lint
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build app and migration images
+        run: |
+          docker build --target runner -t buildwise-app .
+          docker build --target migrate -t buildwise-migrate .
 
   # Smoke test: the action installs and runs from this checkout.
   action-smoke-test:

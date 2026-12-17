@@ -1,0 +1,19 @@
+# Report job timings to BuildWise from GitLab CI.
+# CI/CD variables: BUILDWISE_URL, BUILDWISE_API_TOKEN (masked).
+# GitLab provides the job start time, so `ci-start` isn't needed.
+default:
+  interruptible: true            # lets GitLab cancel stale pipelines on the same branch
+  before_script:
+    - git clone --depth 1 https://github.com/ramaraok/buildwise.git /tmp/buildwise
+    - npm ci --prefix /tmp/buildwise --ignore-scripts --no-audit --no-fund
+  after_script:
+    # runs even when the job fails; CI_JOB_STATUS is set in after_script
+    - node /tmp/buildwise/bin/buildwise.mjs ci-report --cache true || true
+
+test:
+  image: python:3.12            # node must be available in the image for the CLI
+  cache:
+    paths: [.cache/pip]
+  script:
+    - node /tmp/buildwise/bin/buildwise.mjs ci-phase dependencies -- pip install -r requirements.txt
+    - node /tmp/buildwise/bin/buildwise.mjs ci-phase test -- pytest

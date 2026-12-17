@@ -1,0 +1,33 @@
+// Report job timings to BuildWise from a Jenkins declarative pipeline.
+// Credentials: a "Secret text" credential with id buildwise-api-token.
+pipeline {
+  agent any
+  options { disableConcurrentBuilds(abortPrevious: true) }   // cancels stale builds on the same branch
+  environment {
+    BUILDWISE_URL       = 'https://buildwise.example.com'
+    BUILDWISE_API_TOKEN = credentials('buildwise-api-token')
+    BW                  = 'node /tmp/buildwise/bin/buildwise.mjs'
+  }
+  stages {
+    stage('BuildWise setup') {
+      steps {
+        sh '''
+          [ -d /tmp/buildwise ] || git clone --depth 1 https://github.com/ramaraok/buildwise.git /tmp/buildwise
+          npm ci --prefix /tmp/buildwise --ignore-scripts --no-audit --no-fund
+          $BW ci-start
+        '''
+      }
+    }
+    stage('Build') {
+      steps {
+        sh '$BW ci-phase dependencies -- mvn -B dependency:go-offline'
+        sh '$BW ci-phase build -- mvn -B -o verify'
+      }
+    }
+  }
+  post {
+    always {
+      sh "\$BW ci-report --status ${currentBuild.currentResult.toLowerCase()} --cache false || true"
+    }
+  }
+}

@@ -3,7 +3,7 @@ import { classifyManifest, ManifestFile } from "./manifests";
 
 const GITHUB_API = "https://api.github.com";
 
-async function githubFetch(url: string, token: string, retries = 3): Promise<Response> {
+export async function githubFetch(url: string, token: string, retries = 3): Promise<Response> {
   for (let attempt = 0; attempt < retries; attempt++) {
     try {
       const res = await fetch(url, {

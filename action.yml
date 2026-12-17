@@ -54,7 +54,7 @@ runs:
   steps:
     - uses: actions/setup-node@v4
       with:
-        node-version: 20
+        node-version: 22
 
     - name: Install BuildWise
       shell: bash
@@ -104,4 +104,4 @@ runs:
           [ "$INPUT_DRY_RUN" = "true" ] && args+=(--dry-run)
         fi
         cd "$GITHUB_ACTION_PATH"
-        npx tsx cli/buildwise.ts "${args[@]}"
+        node bin/buildwise.mjs "${args[@]}"
