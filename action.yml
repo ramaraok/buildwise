@@ -1,0 +1,102 @@
+name: BuildWise
+description: Find vulnerable third-party libraries (Maven, Gradle, Go, Python), check Go reachability with govulncheck, and open fix PRs with impact analysis.
+author: BuildWise contributors
+branding:
+  icon: shield
+  color: blue
+
+inputs:
+  command:
+    description: "scan (report and gate) or fix (open fix PRs)"
+    default: scan
+  working-directory:
+    description: Repository directory to analyze, relative to the workspace
+    default: "."
+  fail-on:
+    description: "scan: fail the job on vulnerabilities at or above this severity (critical, high, medium, low, none)"
+    default: critical
+  ignore-unreachable:
+    description: "scan: do not fail on Go vulnerabilities that govulncheck shows are not called"
+    default: "true"
+  reachability:
+    description: Run govulncheck for Go modules (needs Go on the runner, e.g. actions/setup-go)
+    default: "true"
+  govulncheck-version:
+    description: govulncheck release to install
+    default: v1.10.0
+  package:
+    description: "fix: package to fix (e.g. golang.org/x/net, requests, org.apache.logging.log4j:log4j-core)"
+    default: ""
+  version:
+    description: "fix: target version (default: lowest version that fixes all known vulnerabilities)"
+    default: ""
+  auto:
+    description: "fix: pick fixes by the auto-fix policy instead of --package (also needs BUILDWISE_AUTOFIX_ENABLED=true)"
+    default: "false"
+  max-prs:
+    description: "fix: maximum PRs to open in one run"
+    default: "5"
+  dry-run:
+    description: "fix: print the planned changes and PR text without opening PRs"
+    default: "false"
+  buildwise-url:
+    description: "scan: BuildWise server URL to upload Go reachability results to (needs BUILDWISE_API_TOKEN)"
+    default: ""
+  github-token:
+    description: Token used to open PRs. PRs opened with the default GITHUB_TOKEN do not trigger other workflows; pass a PAT or GitHub App token to get CI on fix PRs.
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 20
+
+    - name: Install BuildWise
+      shell: bash
+      run: npm ci --prefix "$GITHUB_ACTION_PATH" --ignore-scripts --no-audit --no-fund --loglevel=error
+
+    - name: Install govulncheck
+      if: inputs.reachability == 'true'
+      shell: bash
+      run: |
+        if command -v go >/dev/null && find "${{ inputs.working-directory }}" -name go.mod -not -path '*/vendor/*' | grep -q .; then
+          go install "golang.org/x/vuln/cmd/govulncheck@${{ inputs.govulncheck-version }}"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+        else
+          echo "No Go toolchain or go.mod found; skipping govulncheck."
+        fi
+
+    - name: Run BuildWise
+      shell: bash
+      env:
+        BUILDWISE_GITHUB_TOKEN: ${{ inputs.github-token }}
+        INPUT_COMMAND: ${{ inputs.command }}
+        INPUT_DIR: ${{ inputs.working-directory }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_IGNORE_UNREACHABLE: ${{ inputs.ignore-unreachable }}
+        INPUT_REACHABILITY: ${{ inputs.reachability }}
+        INPUT_PACKAGE: ${{ inputs.package }}
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_AUTO: ${{ inputs.auto }}
+        INPUT_MAX_PRS: ${{ inputs.max-prs }}
+        INPUT_DRY_RUN: ${{ inputs.dry-run }}
+        INPUT_BUILDWISE_URL: ${{ inputs.buildwise-url }}
+      run: |
+        dir="$(cd "$GITHUB_WORKSPACE/$INPUT_DIR" && pwd)"
+        args=("$INPUT_COMMAND" "$dir")
+        [ "$INPUT_REACHABILITY" != "true" ] && args+=(--no-reachability)
+        if [ "$INPUT_COMMAND" = "scan" ]; then
+          args+=(--fail-on "$INPUT_FAIL_ON" --json "$RUNNER_TEMP/buildwise-report.json")
+          [ "$INPUT_IGNORE_UNREACHABLE" = "true" ] && args+=(--ignore-unreachable)
+          [ -n "$INPUT_BUILDWISE_URL" ] && args+=(--report-url "$INPUT_BUILDWISE_URL")
+        elif [ "$INPUT_COMMAND" = "fix" ]; then
+          args+=(--max-prs "$INPUT_MAX_PRS")
+          [ -n "$INPUT_PACKAGE" ] && args+=(--package "$INPUT_PACKAGE")
+          [ -n "$INPUT_VERSION" ] && args+=(--version "$INPUT_VERSION")
+          [ "$INPUT_AUTO" = "true" ] && args+=(--auto)
+          [ "$INPUT_DRY_RUN" = "true" ] && args+=(--dry-run)
+        fi
+        cd "$GITHUB_ACTION_PATH"
+        npx tsx cli/buildwise.ts "${args[@]}"

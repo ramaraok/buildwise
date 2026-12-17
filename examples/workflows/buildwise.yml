@@ -1,0 +1,59 @@
+# BuildWise for your repository. Copy to .github/workflows/buildwise.yml.
+#
+# - On pushes, pull requests and weekly: scans dependencies, writes a job summary,
+#   and fails on critical vulnerabilities (Go findings that are not called are ignored).
+# - On "Run workflow" (or the Fix button in the BuildWise web app): opens a fix PR
+#   for one package, using the real package manager so lockfiles stay consistent.
+name: BuildWise
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+    inputs:
+      command:
+        description: scan or fix
+        type: choice
+        options: [scan, fix]
+        default: scan
+      ecosystem:
+        description: Ecosystem of the package to fix (Go, PyPI, Maven, Gradle)
+        required: false
+      package:
+        description: Package to fix
+        required: false
+      version:
+        description: Target version (optional)
+        required: false
+
+permissions:
+  contents: write        # fix: push the fix branch
+  pull-requests: write   # fix: open the PR
+
+jobs:
+  buildwise:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Toolchains the fixer and govulncheck need. Keep the ones your repo uses.
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: astral-sh/setup-uv@v5
+
+      - uses: ramaraok/buildwise@main
+        with:
+          command: ${{ inputs.command || 'scan' }}
+          package: ${{ inputs.package }}
+          version: ${{ inputs.version }}
+          fail-on: critical
+          # Optional: send Go reachability to your BuildWise server
+          buildwise-url: ${{ vars.BUILDWISE_URL }}
+          # Optional: a PAT or GitHub App token so fix PRs trigger your CI checks
+          github-token: ${{ secrets.BUILDWISE_GITHUB_TOKEN || github.token }}
+        env:
+          BUILDWISE_API_TOKEN: ${{ secrets.BUILDWISE_API_TOKEN }}

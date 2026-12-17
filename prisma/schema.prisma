@@ -1,0 +1,177 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String?   @unique
+  emailVerified DateTime?
+  image         String?
+  accounts      Account[]
+  sessions      Session[]
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model Repository {
+  id               String       @id @default(cuid())
+  repoId           Int          @unique
+  name             String
+  fullName         String       @unique
+  language         String?
+  manifestType     String?
+  scannedAt        DateTime     @default(now())
+  organizationName String?
+  userId           String?
+  defaultBranch    String?
+  /// From GitHub at scan time. Null (unknown, e.g. older scans) is treated as private.
+  isPrivate        Boolean?
+  dependencies     Dependency[]
+  fixRequests      FixRequest[]
+
+  @@index([organizationName])
+  @@index([scannedAt])
+}
+
+model Dependency {
+  id            String         @id @default(cuid())
+  repositoryId  String
+  groupId       String
+  artifactId    String
+  version       String
+  scope         String?
+  ecosystem     String         @default("Maven")
+  /// Manifest/lock files (repo-relative) that declare this dependency; used to build fixes.
+  manifestFiles String[]       @default([])
+  repository    Repository     @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  cves          CVE[]
+  eolStatus     EndOfLife?
+  libraryStatus LibraryStatus?
+
+  @@unique([repositoryId, groupId, artifactId])
+  @@index([groupId, artifactId])
+}
+
+model CVE {
+  id            String     @id @default(cuid())
+  dependencyId  String
+  cveId         String
+  severity      String
+  title         String
+  description   String     @db.Text
+  fixedVersion  String?
+  publishedDate DateTime
+  scannedAt     DateTime   @default(now())
+  /// Function-level reachability from CI (govulncheck): called | imported | required. Null = not analyzed.
+  reachability          String?
+  /// Example call path for "called": [{ function, package, position }]
+  reachabilityTrace     Json?
+  reachabilityCheckedAt DateTime?
+  dependency    Dependency @relation(fields: [dependencyId], references: [id], onDelete: Cascade)
+
+  @@unique([dependencyId, cveId])
+  @@index([severity])
+}
+
+model EndOfLife {
+  id            String     @id @default(cuid())
+  dependencyId  String     @unique
+  product       String
+  version       String
+  eolDate       DateTime?
+  eosDate       DateTime?
+  isEol         Boolean    @default(false)
+  isEos         Boolean    @default(false)
+  latestVersion String?
+  scannedAt     DateTime   @default(now())
+  dependency    Dependency @relation(fields: [dependencyId], references: [id], onDelete: Cascade)
+
+  @@index([isEol])
+  @@index([isEos])
+}
+
+model LibraryStatus {
+  id                  String     @id @default(cuid())
+  dependencyId        String     @unique
+  latestVersion       String
+  lastReleaseDate     DateTime
+  isAbandoned         Boolean    @default(false)
+  majorVersionsBehind Int        @default(0)
+  scannedAt           DateTime   @default(now())
+  dependency          Dependency @relation(fields: [dependencyId], references: [id], onDelete: Cascade)
+
+  @@index([isAbandoned])
+}
+
+/// One fix attempt for one package in one repository (a PR, or a dispatched CI fix).
+model FixRequest {
+  id           String     @id @default(cuid())
+  repositoryId String
+  ecosystem    String
+  packageName  String
+  fromVersion  String
+  toVersion    String
+  /// api: PR built by the web app through the GitHub API; ci: fix dispatched to the repo's BuildWise workflow
+  mode         String
+  /// opened | dispatched | failed | skipped
+  status       String
+  /// manual (a person clicked Fix) | auto (policy-driven)
+  trigger      String     @default("manual")
+  branch       String?
+  prUrl        String?
+  error        String?
+  createdBy    String?
+  createdAt    DateTime   @default(now())
+  repository   Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+
+  @@index([repositoryId, packageName])
+  @@index([createdAt])
+}
+
+/// Cached result of "is this user the owner or an active member of this org on GitHub".
+model OrgAccess {
+  id        String   @id @default(cuid())
+  userId    String
+  /// Lower-cased org or user login
+  org       String
+  checkedAt DateTime @default(now())
+
+  @@unique([userId, org])
+}

@@ -6,21 +6,38 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "buildwise": "tsx cli/buildwise.ts"
   },
   "dependencies": {
+    "@auth/prisma-adapter": "^2.11.1",
+    "@prisma/adapter-pg": "^7.6.0",
+    "@prisma/client": "^7.6.0",
+    "@types/pg": "^8.20.0",
+    "axios": "^1.14.0",
+    "dotenv": "^17.3.1",
+    "next": "14.2.35",
+    "next-auth": "^4.24.13",
+    "p-limit": "^7.3.0",
+    "pg": "^8.20.0",
+    "prisma": "^7.6.0",
     "react": "^18",
     "react-dom": "^18",
-    "next": "14.2.35"
+    "smol-toml": "1.9.1",
+    "tsx": "4.19.2"
   },
   "devDependencies": {
-    "typescript": "^5",
     "@types/node": "^20",
     "@types/react": "^18",
     "@types/react-dom": "^18",
+    "eslint": "^8",
+    "eslint-config-next": "14.2.35",
     "postcss": "^8",
     "tailwindcss": "^3.4.1",
-    "eslint": "^8",
-    "eslint-config-next": "14.2.35"
-  }
+    "typescript": "^5"
+  },
+  "bin": {
+    "buildwise": "cli/buildwise.ts"
+  },
+  "license": "MIT"
 }

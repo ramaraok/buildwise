@@ -25,8 +25,10 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
-# local env files
-.env*.local
+# local env files (never commit secrets; .env.example is the template)
+.env
+.env*
+!.env.example
 
 # vercel
 .vercel
@@ -34,3 +36,8 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+/app/generated/prisma
+
+# local Claude Code launch config
+.claude/
