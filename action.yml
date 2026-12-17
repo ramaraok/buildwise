@@ -18,6 +18,9 @@ inputs:
   ignore-unreachable:
     description: "scan: do not fail on Go vulnerabilities that govulncheck shows are not called"
     default: "true"
+  include-samples:
+    description: Also scan sample/, examples/ and demo/ folders (skipped by default)
+    default: "false"
   reachability:
     description: Run govulncheck for Go modules (needs Go on the runner, e.g. actions/setup-go)
     default: "true"
@@ -77,6 +80,7 @@ runs:
         INPUT_FAIL_ON: ${{ inputs.fail-on }}
         INPUT_IGNORE_UNREACHABLE: ${{ inputs.ignore-unreachable }}
         INPUT_REACHABILITY: ${{ inputs.reachability }}
+        INPUT_INCLUDE_SAMPLES: ${{ inputs.include-samples }}
         INPUT_PACKAGE: ${{ inputs.package }}
         INPUT_VERSION: ${{ inputs.version }}
         INPUT_AUTO: ${{ inputs.auto }}
@@ -87,6 +91,7 @@ runs:
         dir="$(cd "$GITHUB_WORKSPACE/$INPUT_DIR" && pwd)"
         args=("$INPUT_COMMAND" "$dir")
         [ "$INPUT_REACHABILITY" != "true" ] && args+=(--no-reachability)
+        [ "$INPUT_INCLUDE_SAMPLES" = "true" ] && args+=(--include-samples)
         if [ "$INPUT_COMMAND" = "scan" ]; then
           args+=(--fail-on "$INPUT_FAIL_ON" --json "$RUNNER_TEMP/buildwise-report.json")
           [ "$INPUT_IGNORE_UNREACHABLE" = "true" ] && args+=(--ignore-unreachable)

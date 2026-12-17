@@ -8,7 +8,7 @@ It also estimates how much CI time and money builds spend rebuilding the same sh
 
 ## Features
 
-- **Organization-wide dependency inventory.** Lists all repos in an org (or a user account) and finds every `pom.xml`, `build.gradle(.kts)`, `go.mod`, `requirements*.txt`, `pyproject.toml`, `Pipfile`, `poetry.lock`, `uv.lock` and `Pipfile.lock`. Lockfiles supply exact versions and transitive packages.
+- **Organization-wide dependency inventory.** Lists all repos in an org (or a user account) and finds every `pom.xml`, `build.gradle(.kts)`, `go.mod`, `requirements*.txt`, `pyproject.toml`, `Pipfile`, `poetry.lock`, `uv.lock` and `Pipfile.lock`. Lockfiles supply exact versions and transitive packages. Vendored code, virtualenvs, test fixtures and `sample/`, `examples/` and `demo/` folders are skipped, because they aren't what the repository ships. Set `BUILDWISE_INCLUDE_SAMPLES=true` (or `include-samples: true` in the Action) to include sample folders.
 - **Vulnerabilities, end of life, freshness.** CVEs and fix versions from [OSV.dev](https://osv.dev), end-of-life dates from [endoflife.date](https://endoflife.date), and latest releases from Maven Central, the Go module proxy and PyPI.
 - **Function-level reachability for Go.** Each Go CVE is marked *called*, *imported* (package imported, vulnerable function not called) or *not imported*, with the call path. CVEs that aren't called count less in the risk score and can be excluded from CI gates.
 - **Fix PRs with impact analysis**, opened when a person asks. Each PR lists the CVEs fixed (with reachability), the upgrade type and breaking-change risk, a lower-risk alternative on the same major version when there is one, other repos using the package, release-note links, and a checklist for the reviewer.

@@ -13,8 +13,23 @@ export interface ManifestFile {
 const IGNORED_DIR =
   /(^|\/)(node_modules|vendor|third_party|\.venv|venv|site-packages|\.tox|\.nox|target|testdata|fixtures|__fixtures__|\.git)\//;
 
-export function classifyManifest(path: string): ManifestKind | null {
+// Sample, example and demo projects often pin old (even deliberately vulnerable)
+// versions. They are not what the repository ships, so they are skipped unless
+// BUILDWISE_INCLUDE_SAMPLES=true (web) or --include-samples (CLI/Action).
+const SAMPLE_DIR = /(^|\/)(samples?|examples?|demos?)\//i;
+export const SAMPLE_DIR_NAMES = ["sample", "samples", "example", "examples", "demo", "demos"];
+
+export interface ManifestOptions {
+  includeSamples?: boolean;
+}
+
+export function defaultManifestOptions(): ManifestOptions {
+  return { includeSamples: process.env.BUILDWISE_INCLUDE_SAMPLES === "true" };
+}
+
+export function classifyManifest(path: string, opts: ManifestOptions = defaultManifestOptions()): ManifestKind | null {
   if (IGNORED_DIR.test(path)) return null;
+  if (!opts.includeSamples && SAMPLE_DIR.test(path)) return null;
   const name = path.slice(path.lastIndexOf("/") + 1);
   if (name === "pom.xml") return "maven";
   if (name === "build.gradle" || name === "build.gradle.kts") return "gradle";

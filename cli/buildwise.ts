@@ -4,7 +4,7 @@
  * libraries and open fix PRs. Runs locally or in CI (see action.yml).
  *
  *   buildwise scan [dir] [--fail-on critical|high|medium|low|none] [--ignore-unreachable]
- *                        [--json out.json] [--report-url URL] [--no-reachability]
+ *                        [--json out.json] [--report-url URL] [--no-reachability] [--include-samples]
  *   buildwise fix  [dir] (--package NAME [--version V] | --auto) [--dry-run] [--max-prs N] [--base BRANCH]
  *
  * Environment: GITHUB_REPOSITORY, GITHUB_TOKEN or BUILDWISE_GITHUB_TOKEN (PR author),
@@ -13,7 +13,7 @@
 import { spawnSync } from "child_process";
 import { appendFileSync, existsSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "fs";
 import { dirname, join, relative, resolve } from "path";
-import { classifyManifest, ManifestFile } from "@/lib/manifests";
+import { classifyManifest, ManifestFile, SAMPLE_DIR_NAMES } from "@/lib/manifests";
 import { classifyPythonManifest, normalizePythonName } from "@/lib/python";
 import { checkCVEsBatch, compareVersions, isConcreteVersion, SEVERITY_RANK } from "@/lib/security";
 import { collectDependencies, CollectedDependency } from "@/lib/scan/collect";
@@ -57,6 +57,8 @@ const str = (v: string | boolean | undefined) => (typeof v === "string" ? v : un
 
 const SKIP_DIRS = new Set([".git", "node_modules", "vendor", "third_party", ".venv", "venv", "site-packages", ".tox", ".nox", "target", "testdata", "fixtures", "__fixtures__", "dist", ".next"]);
 
+let includeSamples = false;
+
 function findManifests(root: string): ManifestFile[] {
   const out: ManifestFile[] = [];
   const walk = (dir: string) => {
@@ -64,10 +66,11 @@ function findManifests(root: string): ManifestFile[] {
       const full = join(dir, entry);
       const st = statSync(full);
       if (st.isDirectory()) {
-        if (!SKIP_DIRS.has(entry)) walk(full);
+        const isSample = SAMPLE_DIR_NAMES.includes(entry.toLowerCase());
+        if (!SKIP_DIRS.has(entry) && (includeSamples || !isSample)) walk(full);
       } else {
         const rel = relative(root, full).split("\\").join("/");
-        const kind = classifyManifest(rel);
+        const kind = classifyManifest(rel, { includeSamples });
         if (kind) out.push({ path: rel, kind });
       }
     }
@@ -450,6 +453,7 @@ async function cmdFix(args: Args): Promise<number> {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
+  includeSamples = args.flags["include-samples"] === true || process.env.BUILDWISE_INCLUDE_SAMPLES === "true";
   if (args.command === "scan") process.exit(await cmdScan(args));
   if (args.command === "fix") process.exit(await cmdFix(args));
   console.log(readFileSync(__filename, "utf8").split("\n").slice(2, 13).map((l) => l.replace(/^ \* ?/, "")).join("\n"));
