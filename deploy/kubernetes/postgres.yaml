@@ -1,0 +1,58 @@
+# Bundled PostgreSQL. To use an existing database instead, delete this file from
+# kustomization.yaml and set DATABASE_URL in app.yaml to your database's URL.
+apiVersion: v1
+kind: Service
+metadata:
+  name: buildwise-postgres
+  labels: { app.kubernetes.io/name: buildwise-postgres }
+spec:
+  selector: { app.kubernetes.io/name: buildwise-postgres }
+  ports:
+    - name: postgres
+      port: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: buildwise-postgres
+  labels: { app.kubernetes.io/name: buildwise-postgres }
+spec:
+  serviceName: buildwise-postgres
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: buildwise-postgres }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: buildwise-postgres }
+    spec:
+      securityContext:
+        fsGroup: 70          # postgres user in the alpine image
+      containers:
+        - name: postgres
+          image: postgres:17-alpine
+          env:
+            - { name: POSTGRES_USER, value: buildwise }
+            - { name: POSTGRES_DB, value: buildwise }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: buildwise, key: POSTGRES_PASSWORD } }
+            # A subdirectory, because volume roots often contain lost+found
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+          ports:
+            - containerPort: 5432
+          readinessProbe:
+            exec: { command: ["pg_isready", "-U", "buildwise", "-d", "buildwise"] }
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 1Gi }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql/data }
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        # storageClassName: longhorn   # uncomment to pick a storage class (Rancher: often longhorn or local-path)
+        resources:
+          requests:
+            storage: 5Gi

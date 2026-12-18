@@ -85,7 +85,7 @@ The script:
 2. creates `.env` from `.env.example` (readable only by you)
 3. generates `NEXTAUTH_SECRET` and `BUILDWISE_API_TOKEN`
 4. asks for the OAuth app's Client ID and secret (press Enter to skip and add them to `.env` later)
-5. builds and starts Postgres, the database migrations and the app, and waits until the app is healthy
+5. builds and starts Postgres and the app (the app applies database migrations itself when it starts), and waits until it is healthy
 
 It is safe to run again at any time: it never overwrites values already in `.env`. Port 3000 taken? Run `APP_PORT=3100 ./scripts/setup.sh` (and use port 3100 in the OAuth app's URLs).
 
@@ -148,6 +148,81 @@ npm run dev                   # http://localhost:3000
 ```
 
 `DATABASE_URL` must be a direct `postgres://` or `postgresql://` URL; `prisma+postgres://` proxy URLs don't work with the `pg` driver. Already created the tables with `prisma db push`? Run `npx prisma migrate resolve --applied 0_init` once.
+
+## Deploy on Kubernetes / Rancher
+
+BuildWise is **one container image**. When the container starts it applies any pending database migrations, then starts the web app, so there is no separate migration step to deploy. It needs a PostgreSQL database and a GitHub OAuth app for sign-in.
+
+Ready-made manifests are in [`deploy/kubernetes/`](deploy/kubernetes): namespace, secret template, PostgreSQL (StatefulSet with a 5 GiB volume), the app (Deployment and Service) and an Ingress.
+
+### 1. Build and push the image
+
+Build the Dockerfile's default target (what Rancher pipelines and most CI systems build by default), on or for the cluster's CPU architecture:
+
+```bash
+docker build -t registry.example.com/buildwise:1.0.0 .
+docker push registry.example.com/buildwise:1.0.0
+```
+
+For an amd64 cluster from an Apple Silicon Mac, add `--platform linux/amd64` to `docker build`.
+
+### 2. Create a GitHub OAuth app for the server
+
+Sign-in is how BuildWise knows who is asking, and it only shows an organization's private scan results to that org's members. Without it, anyone who can reach the URL could read them.
+
+Create the app at <https://github.com/settings/applications/new> (or under your GitHub organization's *Settings → Developer settings*, so it isn't tied to one person):
+
+| Field | Value |
+|---|---|
+| Homepage URL | `https://buildwise.your-company.com` |
+| Authorization callback URL | `https://buildwise.your-company.com/api/auth/callback/github` |
+
+Use your real BuildWise address, the one in the Ingress. Already using a GitHub App for scans? Its client ID and secret work for sign-in too: set its callback URL to the one above.
+
+### 3. Fill in the secret, image and host
+
+```bash
+cd deploy/kubernetes
+cp secret.example.yaml secret.yaml     # git-ignored; never commit it
+```
+
+- `secret.yaml`: set `NEXTAUTH_URL` to the public address (exactly, with `https`), `NEXTAUTH_SECRET` (`openssl rand -hex 32`), `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, and `POSTGRES_PASSWORD` (`openssl rand -hex 24`; letters and digits only).
+- `kustomization.yaml`: set `images:` to the image you pushed.
+- `ingress.yaml`: set the host (and TLS secret if you use one).
+- Optional: in `postgres.yaml`, set `storageClassName` (Rancher clusters often use `longhorn` or `local-path`).
+
+### 4. Deploy
+
+```bash
+kubectl apply -k deploy/kubernetes
+kubectl -n buildwise rollout status deployment/buildwise
+```
+
+In the Rancher UI you can instead paste the rendered YAML (`kubectl kustomize deploy/kubernetes`) into **Import YAML**, or point a Fleet GitRepo at your copy of `deploy/kubernetes`.
+
+On first start the app log shows `applying database migrations`, perhaps a few `database not ready ... retrying` lines while Postgres starts, then `All migrations have been successfully applied` and `Ready`. Check with `kubectl -n buildwise logs deploy/buildwise`.
+
+### Updating
+
+Build and push a new tag, update `images:` in `kustomization.yaml`, and apply again. New pods apply new migrations before they start serving; with several replicas, Prisma's lock makes sure only one runs them.
+
+### Options
+
+- **Existing PostgreSQL** (managed database, operator): remove `postgres.yaml` from `kustomization.yaml` and set `DATABASE_URL` in `app.yaml` to its `postgres://` URL (or a `secretKeyRef`).
+- **Migrations as a separate Job** (when policy forbids schema changes from the app): set `MIGRATE_ON_START=false` on the Deployment and run [`migrate-job.yaml`](deploy/kubernetes/migrate-job.yaml), which runs the same image with the `migrate` argument.
+- **Without Kubernetes manifests** (Rancher's "Deploy workload" form, Docker, any container platform): run the image with port 3000 exposed and the environment variables `DATABASE_URL`, `NEXTAUTH_URL`, `NEXTAUTH_SECRET`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`. Nothing else is needed; migrations run on start.
+
+The container runs as a non-root user (uid 1001), needs no internet access at run time except to reach GitHub and the vulnerability databases, and works with a read-only root filesystem if you mount an `emptyDir` at `/tmp`.
+
+### Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| Sign-in page asks for OAuth configuration, or `GITHUB_CLIENT_ID` errors | The secret is missing `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`, or the pod was started before the secret was filled in. Fix `secret.yaml`, apply it, and `kubectl -n buildwise rollout restart deployment/buildwise`. |
+| GitHub: *"The redirect_uri is not associated with this application"* | The OAuth app's callback URL and `NEXTAUTH_URL` must both be your exact public address (`https://...`). |
+| Pod restarts; log shows `migrations failed after 10 attempts` | The database isn't reachable. Check the `buildwise-postgres` pod and `DATABASE_URL`, and that `POSTGRES_PASSWORD` is letters and digits only. |
+| Images built before this version have no migration step | Older images needed a separate `migrate` container. Rebuild from the current code; the app now migrates on start. |
+| Pod stuck `Pending` | The Postgres volume can't be created: set `storageClassName` in `postgres.yaml` to one your cluster has (`kubectl get storageclass`). |
 
 ## GitHub access: App or token
 

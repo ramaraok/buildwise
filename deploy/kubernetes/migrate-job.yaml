@@ -1,0 +1,23 @@
+# Optional: run migrations as a separate Job instead of on app start.
+# Use it when your policy forbids schema changes from the app. Then set
+# MIGRATE_ON_START=false in app.yaml and run:  kubectl apply -n buildwise -f migrate-job.yaml
+# (Jobs are immutable: delete the previous one first, or change the name.)
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: buildwise-migrate
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      restartPolicy: Never
+      securityContext: { runAsNonRoot: true, runAsUser: 1001, runAsGroup: 1001 }
+      containers:
+        - name: migrate
+          image: registry.example.com/buildwise:latest   # the same image as the app
+          args: ["migrate"]
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: buildwise, key: POSTGRES_PASSWORD } }
+            - name: DATABASE_URL
+              value: postgres://buildwise:$(POSTGRES_PASSWORD)@buildwise-postgres:5432/buildwise

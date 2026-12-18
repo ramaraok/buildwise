@@ -8,7 +8,7 @@
 # - generates NEXTAUTH_SECRET and BUILDWISE_API_TOKEN if they aren't set
 # - asks for the GitHub OAuth app client ID and secret if they aren't set
 #   (or reads GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET from the environment)
-# - builds and starts Postgres, migrations and the app, and waits until it is healthy
+# - builds and starts Postgres and the app (which applies database migrations), and waits until it is healthy
 #
 # Safe to re-run: values already in .env are never overwritten.
 set -euo pipefail
@@ -99,8 +99,8 @@ for _ in $(seq 1 90); do
   cid="$(docker compose ps -q app)"
   status="$( [ -n "$cid" ] && docker inspect -f '{{.State.Health.Status}}' "$cid" 2>/dev/null || echo starting)"
   [ "$status" = "healthy" ] && break
-  if [ "$(docker compose ps -a --format '{{.Service}} {{.State}} {{.ExitCode}}' | awk '$1=="migrate" && $2=="exited" && $3!="0"')" != "" ]; then
-    echo; docker compose logs migrate | tail -20; die "Database migrations failed (see above)."
+  if [ "$(docker compose ps -a --format '{{.Service}} {{.State}}' | awk '$1=="app" && $2=="exited"')" != "" ]; then
+    echo; docker compose logs app | tail -30; die "The app stopped while starting (see above)."
   fi
   printf "."; sleep 2
 done

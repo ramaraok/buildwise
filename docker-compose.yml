@@ -1,4 +1,4 @@
-# Local BuildWise: Postgres + migrations + the web app.
+# Local BuildWise: Postgres + the web app (which applies database migrations on start).
 #
 #   cp .env.example .env    # fill in NEXTAUTH_SECRET and the GitHub OAuth app
 #   docker compose up --build
@@ -27,21 +27,11 @@ services:
       timeout: 5s
       retries: 20
 
-  migrate:
-    build:
-      context: .
-      target: migrate
-    environment:
-      DATABASE_URL: *database-url
-    depends_on:
-      db:
-        condition: service_healthy
-    restart: "no"
-
+  # Applies pending database migrations on start, then serves the app.
   app:
+    image: buildwise:local
     build:
       context: .
-      target: runner
     env_file:
       - path: .env
         required: false
@@ -51,8 +41,8 @@ services:
     ports:
       - "${APP_PORT:-3000}:3000"
     depends_on:
-      migrate:
-        condition: service_completed_successfully
+      db:
+        condition: service_healthy
     restart: unless-stopped
 
 volumes:

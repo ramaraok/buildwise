@@ -41,3 +41,6 @@ next-env.d.ts
 
 # local Claude Code launch config
 .claude/
+
+# Real Kubernetes secret (copy of deploy/kubernetes/secret.example.yaml)
+deploy/kubernetes/secret.yaml

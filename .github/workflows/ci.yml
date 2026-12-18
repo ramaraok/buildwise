@@ -45,10 +45,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build app and migration images
+      - name: Build the default image (what Rancher and other platforms build)
+        run: docker build -t buildwise:ci .
+      - name: Start it against Postgres; it must migrate the database and serve
         run: |
-          docker build --target runner -t buildwise-app .
-          docker build --target migrate -t buildwise-migrate .
+          docker network create bw
+          docker run -d --name db --network bw -e POSTGRES_USER=b -e POSTGRES_PASSWORD=b -e POSTGRES_DB=b postgres:17-alpine
+          docker run -d --name app --network bw -p 3000:3000 \
+            -e DATABASE_URL=postgres://b:b@db:5432/b -e NEXTAUTH_URL=http://localhost:3000 \
+            -e NEXTAUTH_SECRET=ci -e GITHUB_CLIENT_ID=ci -e GITHUB_CLIENT_SECRET=ci buildwise:ci
+          for i in $(seq 1 60); do curl -fs http://localhost:3000/api/report/ci-smoke >/dev/null && break; sleep 2; done
+          docker logs app
+          curl -fs http://localhost:3000/api/report/ci-smoke
+          docker exec db psql -U b -d b -tAc 'select count(*) from _prisma_migrations' | grep -qv '^0$'
 
   # Smoke test: the action installs and runs from this checkout.
   action-smoke-test:

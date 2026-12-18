@@ -1,0 +1,17 @@
+# BuildWise on Kubernetes / Rancher.
+#   1. cp secret.example.yaml secret.yaml   and fill it in (secret.yaml is git-ignored)
+#   2. set the image below and the host in ingress.yaml
+#   3. kubectl apply -k deploy/kubernetes
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: buildwise
+resources:
+  - namespace.yaml
+  - secret.yaml
+  - postgres.yaml
+  - app.yaml
+  - ingress.yaml
+images:
+  - name: buildwise
+    newName: registry.example.com/buildwise   # your registry/repository
+    newTag: latest                            # the tag you pushed

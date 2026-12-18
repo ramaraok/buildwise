@@ -1,0 +1,25 @@
+# Set the host (and TLS secret) to your BuildWise address. It must match NEXTAUTH_URL
+# and the GitHub OAuth app's callback URL. Rancher's RKE2/K3s use the nginx or traefik
+# ingress controller; ingressClassName can usually be left out.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: buildwise
+  annotations:
+    # Scans can take a few minutes (nginx ingress)
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
+spec:
+  # ingressClassName: nginx
+  rules:
+    - host: buildwise.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: buildwise
+                port: { name: http }
+  # tls:
+  #   - hosts: [buildwise.example.com]
+  #     secretName: buildwise-tls
